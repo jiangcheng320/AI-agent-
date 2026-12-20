@@ -2,7 +2,7 @@
 
 源仓库：私有 jiangcheng320/gpt-toutiao-automation-v2
 源版本：c3af66837dbe15cd30cfcde0eda115134a9b806f（2026-12-19 UTC）
-目标仓库：公开 jiangcheng320/AI-agent-，独立分支 toutiao-v2-public；默认 main 未替换为今日头条代码。
+目标仓库：公开 jiangcheng320/AI-agent-；默认 main 与 toutiao-v2-public 分支均提供同一份筛选副本。原目标仓库在复制前为空仓库。
 
 已复制：主要 Python 程序、运维与开发脚本、一般配置模板、项目说明、总纲、任务台账及大部分测试 Python 文件。仅复制文件内容，不复制私有 Git 历史。
 
