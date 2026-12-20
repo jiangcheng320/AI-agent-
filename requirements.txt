@@ -1,0 +1,14 @@
+# 本项目依赖 —— 版本取自阶段 1 实测的 default venv（Python 3.13.14）
+# 仅列出本项目实际使用的包；未新增任何当前环境缺失的依赖。
+requests==2.34.2
+PyYAML==6.0.3
+python-dotenv==1.2.4
+tenacity==9.1.4
+pytest==9.1.1
+SQLAlchemy==2.1.1
+APScheduler==3.11.3
+Pillow==12.3.0
+jsonschema==4.26.0
+httpx==0.28.1
+playwright==1.63.0
+lxml==6.1.3

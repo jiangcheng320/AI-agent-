@@ -1,0 +1,51 @@
+"""配置加载与校验。
+
+配置文件：项目根 ``config.yaml``；凭证只走 ``.env``（见 .env.example）。
+"""
+from .loader import (
+    AppConfig,
+    AppSection,
+    CollectorSection,
+    ConfigError,
+    DatabaseSection,
+    LimitsSection,
+    LLMSection,
+    MediaSection,
+    NewsSection,
+    NewsSourceConfig,
+    NotifySection,
+    OfficialSection,
+    OfficialSourceConfig,
+    PipelineSection,
+    PublisherSection,
+    QueueSection,
+    SchedulerSection,
+    SourceConfig,
+    adapter_key_by_name,
+    load_config,
+    parse_daily_time,
+)
+
+__all__ = [
+    "AppConfig",
+    "AppSection",
+    "CollectorSection",
+    "ConfigError",
+    "DatabaseSection",
+    "LimitsSection",
+    "LLMSection",
+    "MediaSection",
+    "NewsSection",
+    "NewsSourceConfig",
+    "NotifySection",
+    "OfficialSection",
+    "OfficialSourceConfig",
+    "PipelineSection",
+    "PublisherSection",
+    "QueueSection",
+    "SchedulerSection",
+    "SourceConfig",
+    "adapter_key_by_name",
+    "load_config",
+    "parse_daily_time",
+]

@@ -1,0 +1,39 @@
+{
+  "schema": "finance-v1",
+  "account_id": "synthetic-demo",
+  "currency": "CNY",
+  "start": "2026-12-01",
+  "end": "2026-12-31",
+  "coverage": {
+    "revenue": {
+      "complete": false
+    },
+    "cost": {
+      "complete": false
+    }
+  },
+  "records": [
+    {
+      "account_id": "synthetic-demo",
+      "date": "2026-12-16",
+      "source": "synthetic-demo",
+      "record_id": "demo-1",
+      "kind": "revenue",
+      "state": "estimated",
+      "amount_fen": 1000,
+      "work_id": "demo-work",
+      "evidence_ref": "synthetic:example-only"
+    },
+    {
+      "account_id": "synthetic-demo",
+      "date": "2026-12-16",
+      "source": "synthetic-demo",
+      "record_id": "demo-2",
+      "kind": "cost",
+      "state": "unknown",
+      "amount_fen": null,
+      "work_id": "demo-work",
+      "evidence_ref": "synthetic:example-only"
+    }
+  ]
+}

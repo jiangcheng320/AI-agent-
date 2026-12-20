@@ -1,0 +1,349 @@
+# 抖音热点采集 + 今日头条自动更新系统 —— 主配置
+# 注意：本文件只放非敏感配置。凭证一律放在 .env（见 .env.example），不得写入此处。
+
+app:
+  mode: dry_run            # dry_run | publish   —— 默认只允许 dry_run
+  timezone: Asia/Shanghai
+  log_level: INFO
+  log_dir: logs
+
+collector:
+  timeout_seconds: 15
+  max_retries: 3
+  backoff_base_seconds: 1.0
+  max_items_per_source: 100
+  # 统一热度排序方向：True 表示 hot_value 越大越热
+  hot_value_descending: true
+  sources:
+    - name: douyin_billboard_word
+      adapter: douyin_billboard
+      enabled: true
+      url: "https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/"
+    - name: douyin_web_hot
+      adapter: douyin_web_hot
+      enabled: true
+      url: "https://www.douyin.com/aweme/v1/web/hot/search/list/"
+    - name: toutiao_hot_board
+      adapter: toutiao_hot_board
+      enabled: true
+      url: "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc"
+
+# ---- V4.1.3 官方通报证据来源 ----
+# 与上面的 collector.sources 是**两套东西**：
+#   collector.sources  → 热点来源，产出"今天什么在热"，进任务队列；
+#   official.sources   → 官方证据，产出"官方怎么说的"，只进 official_notices 证据库。
+# 官方通报不参与选题排序、不占配额、不会被当作可生成的热点。
+# 采集是**显式动作**（python -m ttauto official collect），每日调度不会自动联网抓官方站。
+official:
+  enabled: true
+  max_items_per_source: 30
+  # 每条详情页要一次 HTTP 请求，控制对官方站点的访问压力
+  max_detail_fetch: 15
+  sources:
+    - name: ccdi_scdc
+      adapter: ccdi_notice
+      enabled: true
+      url: "https://www.ccdi.gov.cn/scdcn/"
+      # 域名白名单以代码声明为准，这里只能**收窄**不能扩大；
+      # 写一个代码里没有的域名会让采集直接报错（V4.1.3 第 7 条）。
+      domains: ["ccdi.gov.cn"]
+
+# ---- V4.2-B1 公开新闻正文来源 ----
+# 与上面两套都不同：
+#   collector.sources → 「今天什么在热」（只有标题）
+#   official.sources  → 「官方怎么说的」（进 evidence 库，参与封签）
+#   news.sources      → 「原文正文」（进任务载荷，用于核验，不进证据库）
+# 采集同样是**显式动作**：python main.py news collect。每日调度不会自动联网抓新闻。
+# 正文不注入写作提示词、也不进 fact_checker 证据（B2 再做），本阶段只做采集与入库。
+news:
+  enabled: true
+  max_items_per_source: 10      # 单源每次最多抓几条文章（每条一次详情页请求）
+  min_interval_seconds: 1.5     # 同源相邻请求最小间隔，主动限流
+  min_content_length: 120       # 低于此长度判 TOO_SHORT，不算"已取得正文"
+  store_raw_html: false         # 最小化存储：默认不保存原始 HTML
+  # V4.2-B1.2 来源准入总开关。false = 忽略注册表，全部按 SOURCE_UNKNOWN 处理。
+  # 这是**回滚方向**（永远比现状更严格）；开也不代表任何来源被批准。
+  registry_enabled: true
+  sources:
+    - name: chinanews_scroll
+      adapter: news_rss
+      enabled: true
+      url: "https://www.chinanews.com.cn/rss/scroll-news.xml"
+      source_name: "中国新闻网"
+      domains: ["chinanews.com.cn"]
+      content_xpath:
+        - "//div[contains(@class,'left_zw')]"
+        - "//div[contains(@class,'content')]"
+      published_at_source: rss_pubdate
+      # 来源准入。SOURCE_KNOWN = 身份已确认，但**未**批准为"可引用事实"来源。
+      # 升级为 SOURCE_APPROVED 是运营决策，必须由人填写 approval_basis /
+      # checked_at / approved_by 三个字段（加载期强制校验）。
+      # 未写这一段 = SOURCE_UNKNOWN。
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_KNOWN
+        approval_basis: "中央级新闻网站，RSS 为站方公开发布；正文容器 2/2 实测抽取成功（V4.2-B1）。身份已确认，尚未批准其数字作为可引用事实。"
+        checked_at: "2026-11-05"
+        approved_by: ""
+        notes: "RSS pubDate 精度到秒；未审批，正文只可作背景"
+    - name: people_politics
+      adapter: news_rss
+      enabled: true
+      url: "http://www.people.com.cn/rss/politics.xml"
+      source_name: "人民网·时政"
+      domains: ["people.com.cn"]
+      content_xpath:
+        - "//div[contains(@class,'rm_txt_con')]"
+        - "//div[contains(@class,'txt')]"
+      published_at_source: rss_pubdate
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_KNOWN
+        approval_basis: "中央级新闻网站时政频道。身份已确认，尚未批准其数字作为可引用事实。"
+        checked_at: "2026-11-05"
+        approved_by: ""
+        notes: "未审批，正文只可作背景"
+    - name: xinhua_politics
+      adapter: news_rss
+      enabled: true
+      url: "http://www.xinhuanet.com/politics/news_politics.xml"
+      source_name: "新华网·时政"
+      domains: ["xinhuanet.com", "news.cn"]
+      content_xpath:
+        - "//div[@id='detail']"
+        - "//div[contains(@class,'main-aticle')]"
+      # 新华网 RSS 不带 pubDate，只能从页面取；取不到就记 MISSING，绝不填采集时间
+      published_at_source: page_meta
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_KNOWN
+        approval_basis: "国家通讯社主办网站时政频道。身份已确认，尚未批准其数字作为可引用事实。"
+        checked_at: "2026-11-05"
+        approved_by: ""
+        notes: "RSS 无 pubDate，原文时间需从页面取；取不到记 MISSING"
+    - name: chinanews_sports
+      adapter: news_rss
+      enabled: false
+      url: "https://www.chinanews.com.cn/rss/sports.xml"
+      source_name: "中国新闻网·体育"
+      domains: ["chinanews.com.cn"]
+      content_xpath:
+        - "//div[contains(@class,'left_zw')]"
+        - "//div[contains(@class,'content')]"
+      published_at_source: rss_pubdate
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_APPROVED
+        approval_basis: "用户尘 张于 2026-11-22 03:19（Asia/Shanghai）在 Grok Bot 聊天中亲自批准；官方体育 RSS 当日可访问且仍在更新，选题属体育，不涉及时政、经济或无资质的健康/财经。"
+        checked_at: "2026-11-22"
+        approved_by: "尘 张"
+        notes: "仅批准本频道。enabled 保持 false。现有 chinanews_scroll 综合源仍为 SOURCE_KNOWN，不得当作已批准。"
+    - name: chinanews_life
+      adapter: news_rss
+      enabled: false
+      url: "https://www.chinanews.com.cn/rss/life.xml"
+      source_name: "中国新闻网·生活"
+      domains: ["chinanews.com.cn"]
+      content_xpath:
+        - "//div[contains(@class,'left_zw')]"
+        - "//div[contains(@class,'content')]"
+      published_at_source: rss_pubdate
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_APPROVED
+        approval_basis: "用户尘 张于 2026-11-22 03:19（Asia/Shanghai）在 Grok Bot 聊天中亲自批准；官方生活 RSS 当日可访问且仍在更新，选题属生活，不涉及时政、经济或无资质的健康/财经。"
+        checked_at: "2026-11-22"
+        approved_by: "尘 张"
+        notes: "仅批准本频道。enabled 保持 false。其余候选来源均未获批准。"
+    # ---- 央视网（2026-11-22 用户尘 张亲自批准为 SOURCE_APPROVED；enabled 保持 false，启用另行决定）----
+    # 依据 qa-cloud-migrate/cctv-douyin-sources.md C.2–C.4 / D.4，以及 DECISIONS D-044。
+    # 用户于 2026-11-22 04:45（Asia/Shanghai）在卡片 t186s618 上多选 4/4：体育、科技、文娱、社会。
+    # 批准不等于开启采集或发布。不使用 /program/ 下 2006–2007 年停更的旧 RSS（robots 禁止）。
+    - name: cctv_sports
+      adapter: cctv_sports_list
+      enabled: false
+      url: "https://sports.cctv.com/scrollnews/index.shtml"
+      source_name: "央视网·体育"
+      domains: ["sports.cctv.com"]
+      # 滚动列表只取 ARTI 文本稿，VIDE 视频页由适配器丢弃
+      content_xpath:
+        - "//div[@id='content_area']"
+      published_at_source: page_meta
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_APPROVED
+        approval_basis: "用户尘 张于 2026-11-22 04:45（Asia/Shanghai）在 Grok Bot 聊天中亲自批准（卡片多选 4/4，由项目负责人转达原样答复）；央视网官方频道当日可访问且仍在更新；时政、经济及无资质的健康/财经稿仍由发布闸门拦截。"
+        checked_at: "2026-11-22"
+        approved_by: "尘 张"
+        notes: "用户已批准为可引用事实来源；enabled 保持 false，启用另行决定。首页曾出现网络超时，启用前须在稳定连通下复测"
+    - name: cctv_tech
+      adapter: cctv_jsonp
+      enabled: false
+      url: "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/tech_1.jsonp?cb=tech"
+      source_name: "央视网·科技"
+      domains: ["news.cctv.com"]
+      # 正文在详情页 contentdate 脚本变量里，由适配器解析；
+      # 禁止配置会吞进脚本/导航的宽泛 content XPath
+      published_at_source: page_meta
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_APPROVED
+        approval_basis: "用户尘 张于 2026-11-22 04:45（Asia/Shanghai）在 Grok Bot 聊天中亲自批准（卡片多选 4/4，由项目负责人转达原样答复）；央视网官方频道当日可访问且仍在更新；时政、经济及无资质的健康/财经稿仍由发布闸门拦截。"
+        checked_at: "2026-11-22"
+        approved_by: "尘 张"
+        notes: "用户已批准为可引用事实来源；enabled 保持 false，启用另行决定。与国内频道有交叉稿；部分转载稿剔除图片说明后可能过短，记 TOO_SHORT"
+    - name: cctv_ent
+      adapter: cctv_jsonp
+      enabled: false
+      url: "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/ent_1.jsonp?cb=ent"
+      source_name: "央视网·文娱"
+      domains: ["news.cctv.com"]
+      published_at_source: page_meta
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_APPROVED
+        approval_basis: "用户尘 张于 2026-11-22 04:45（Asia/Shanghai）在 Grok Bot 聊天中亲自批准（卡片多选 4/4，由项目负责人转达原样答复）；央视网官方频道当日可访问且仍在更新；时政、经济及无资质的健康/财经稿仍由发布闸门拦截。"
+        checked_at: "2026-11-22"
+        approved_by: "尘 张"
+        notes: "用户已批准为可引用事实来源；enabled 保持 false，启用另行决定。含转载稿，须保留来源行（origin_source_raw 留痕），不得当作央视自采的唯一依据"
+    - name: cctv_society
+      adapter: cctv_jsonp
+      enabled: false
+      url: "https://news.cctv.com/2019/07/gaiban/cmsdatainterface/page/society_1.jsonp?cb=society"
+      source_name: "央视网·社会"
+      domains: ["news.cctv.com"]
+      published_at_source: page_meta
+      registry:
+        source_type: state_media
+        approval_status: SOURCE_APPROVED
+        approval_basis: "用户尘 张于 2026-11-22 04:45（Asia/Shanghai）在 Grok Bot 聊天中亲自批准（卡片多选 4/4，由项目负责人转达原样答复）；央视网官方频道当日可访问且仍在更新；时政、经济及无资质的健康/财经稿仍由发布闸门拦截。"
+        checked_at: "2026-11-22"
+        approved_by: "尘 张"
+        notes: "用户已批准为可引用事实来源；enabled 保持 false，启用另行决定。题材易涉案件、灾害、政策，发布闸门仍拦截时政/无资质健康财经稿"
+
+database:
+  path: data/tasks.db
+  busy_timeout_ms: 5000
+  journal_mode: WAL
+
+queue:
+  max_attempts: 3
+  # 中断恢复：进程崩溃时处于以下状态的任务，恢复后如何处理
+  recover_running_to: READY       # RUNNING -> READY（可重跑）
+  recover_publishing_to: UNKNOWN  # PUBLISHING -> UNKNOWN（结果未知，禁止自动重试）
+
+limits:
+  # 每日运营目标（想产出几条）——与下面的"真实发布硬上限"是两个独立约束
+  daily_target: 15
+  article_target: 10
+  micro_post_target: 2
+  video_target: 5
+  # 每日真实发布硬上限：全体裁共用。超过上限仍可采集/审核/生成草稿，但不得继续正式发布。
+  # 由 SQLite 的 publish_ledger 表 + BEGIN IMMEDIATE 事务保证，不依赖内存计数。
+  publish_daily_cap: 10
+
+# ---- AI 文案模型（阶段 3）----
+# 密钥永远不写在这里：只写环境变量名，运行时从环境变量或本机模型配置读取。
+llm:
+  enabled: true
+  provider: openai_compatible
+  # base_url / model 留空表示自动解析（优先级：环境变量 > 本机模型配置 > 报错）
+  base_url: ""
+  model: ""
+  api_key_env: TTAUTO_LLM_API_KEY          # 密钥所在的环境变量名
+  base_url_env: TTAUTO_LLM_BASE_URL
+  model_env: TTAUTO_LLM_MODEL
+  # 允许只读地读取 WorkBuddy 本机模型配置（~/.workbuddy/models.json）来获取
+  # 端点与密钥；密钥只在内存中使用，绝不复制进本项目或写入日志。
+  allow_local_model_config: true
+  local_model_config: "~/.workbuddy/models.json"
+  timeout_seconds: 300
+  # D-048：可选。火山方舟思考模式（请求体 thinking.type）：enabled / disabled / auto。
+  # 缺省为空字符串，请求体不传 thinking 字段（与改前行为一致）。
+  thinking_type: ""
+  max_tokens: 4096
+  temperature: 0.7
+  # 提示词版本号：改了 ttauto/writer/service.py 里的 SYSTEM_PROMPT / 用户提示词，
+  # 必须同步改这里，否则任务记录里的 prompt_version 会与真实提示词不符。
+  # v2：新增「已知事实里的数字必须原样照抄，禁止换算/取整/改单位」禁令。
+  # v3（V4.2-B1.2）：接入新闻正文——三段式材料（A 可引用事实 / B 背景 / C 允许推断）、
+  #   不可信素材定界符、注入清洗与回显检测、截断显式标记、素材清单 material/1。
+  #   旧稿件仍是 v2，两者口径不同，必须能区分。
+  prompt_version: v3
+  # 事实纪律：禁止编造未提供的具体事实
+  forbid_unverified_specifics: true
+
+media:
+  dir: data/media
+  download_enabled: false        # 未经授权不得自动下载；默认关闭
+  default_license: unknown       # 授权状态默认 unknown -> 禁止自动发布
+  max_file_size_mb: 50
+  allowed_image_ext: [jpg, jpeg, png, webp, gif]
+  allowed_video_ext: [mp4, mov, webm, mkv]
+  # 这些内容类型必须有「权益检查通过」的素材才能进入 READY
+  require_media_for: [article, video]
+  # FFmpeg 可执行文件或其 bin 目录。留空 = 自动在 PATH 与常见安装目录里找；
+  # 找不到时视频只做容器级检查，状态保持 DEFERRED（不谎报已校验）。
+  ffmpeg_path: ""
+
+pipeline:
+  # 生成后进入 READY 前必须通过的检查
+  require_quality_check: true
+  require_rights_check: true
+  require_fact_check: true
+
+# ---- 定时调度（阶段 3.5）----
+# 时区统一跟随 app.timezone，不在此重复配置。
+scheduler:
+  enabled: false                  # 默认关闭：不显式启动就不会自动跑
+  daily_time: "09:00"             # 每日执行时刻 HH:MM（按 app.timezone）
+  collect_on_daily: true          # 每日循环里先做一次热点采集
+  collect_enabled: false          # 独立的高频采集任务（默认关闭）
+  collect_interval_minutes: 30    # 独立采集频率（分钟）
+  max_model_calls_per_run: 15     # 单次运行最多调用模型次数（成本闸门）
+  max_tasks_per_run: 10           # 单次运行最多处理任务数（安全上限）
+  heartbeat_seconds: 15           # 心跳间隔
+  lock_stale_seconds: 180         # 超过无心跳即可被接管（多实例互斥）
+  job_timeout_seconds: 1800       # 单作业硬超时
+  max_run_retries: 1              # 作业失败后的有限重试次数
+  backoff_base_seconds: 5.0       # 重试退避基数
+  misfire_grace_seconds: 300      # 错过触发点的容忍窗口
+
+publisher:
+  enabled: false                 # 阶段 2/3 不启用真实发布
+  verify_after_publish: true
+  # 头条号登录会话文件（相对 data/ 或绝对路径）。留空 = 尚未登录，
+  # 三类发布通道（文章/微头条/视频）一律判定为 BLOCKED，真实发布数必须为 0。
+  session_state: ""
+
+# ---- V3.2 内容审核与质量控制中心 ----
+# 这里打开的是「流水线内的审核」；真正不可绕过的关卡是
+# content_quality.release_gate —— 它不看这个开关，发布前一律重新执行。
+quality:
+  enabled: true
+  audit_dir: data/review         # 审核记录 append-only 落盘目录
+  # 网络取证（链接可达性 / 发布时间 / 多源互证）。本机为离线审计环境，默认关闭；
+  # 关闭时会记录 network_verified=false，且在 mode: publish 下升级为阻断（D-026）。
+  network_verification: false
+  http_timeout_seconds: 8
+  stale_news_days: 7             # 超过 7 天视为旧闻重炒
+  similarity_fail: 0.85          # 与来源/历史重合度硬线
+  similarity_warn: 0.60
+  score_pass_min: 90
+  max_review_calls: 2            # 单条内容最多 2 次审核侧模型调用
+  max_revision_rounds: 2         # 最多 2 轮自动修改
+  total_call_cap: 6
+  # 何时要求第二模型独立复审：never | high_risk | high_risk_or_low_score | always
+  # high_risk = 医疗/金融/法律/突发事件必须人工，模型不得自我放行
+  second_review_policy: high_risk
+  require_ai_label: true
+  high_risk_requires_human: true
+
+# ---- 运营摘要 / 通知（阶段 4）----
+# 只做出站推送，**不开任何监听端口**，也没有无认证的远程管理入口。
+# 手机端只能「看」摘要（digest）；暂停/恢复这类写操作必须走有认证的通道。
+notify:
+  enabled: false                 # 默认关闭，避免把运营数据发到你没确认的地方
+  webhook_url: ""                # 必须是 https://；留空则只生成摘要不推送
+  timeout_seconds: 10
+  events: [daily_summary]        # daily_summary | severe_error

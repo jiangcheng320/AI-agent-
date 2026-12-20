@@ -1,0 +1,33 @@
+{
+  "schema": "metrics-v1",
+  "account_id": "synthetic-demo",
+  "source": "synthetic-demo",
+  "start": "2026-12-15T00:00:00+08:00",
+  "end": "2026-12-16T00:00:00+08:00",
+  "snapshots": [
+    {
+      "account_id": "synthetic-demo",
+      "source": "synthetic-demo",
+      "work_id": "demo-work",
+      "content_type": "micro_post",
+      "observed_at": "2026-12-15T00:00:00+08:00",
+      "evidence_ref": "synthetic:example-only/start",
+      "cumulative": {
+        "reads": 100,
+        "likes": 5
+      }
+    },
+    {
+      "account_id": "synthetic-demo",
+      "source": "synthetic-demo",
+      "work_id": "demo-work",
+      "content_type": "micro_post",
+      "observed_at": "2026-12-16T00:00:00+08:00",
+      "evidence_ref": "synthetic:example-only/end",
+      "cumulative": {
+        "reads": 140,
+        "likes": 7
+      }
+    }
+  ]
+}
